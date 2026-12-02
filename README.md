@@ -77,6 +77,185 @@ fn main() {
     trainer.save_memory("trained_weights.txt").unwrap();
 }
 ```
+## 🎮 ゲームエンジン（Unity / Siv3D）への組み込み方法
+
+Rust側で学習して出力されたテキストファイル（`ai_memory_v5.txt` など）は、極めてシンプルな数値リストであるため、**外部ライブラリなしでどんなゲームエンジンにも数十行のコードで組み込めます**。
+
+### 1. C#（Unity）用 コピペ推論クラス (`EvoBrainInference.cs`)
+
+Unityのプロジェクト内に以下のスクリプトを作成し、`StreamingAssets` フォルダなどに置いた重みファイルを読み込むだけでAIが動きます。
+
+```csharp
+using System;
+using System.IO;
+using UnityEngine;
+
+public class EvoBrainInference
+{
+    public readonly int InSize;
+    public readonly int HiddenSize;
+    public readonly int OutSize;
+    private readonly double[] weights;
+
+    public EvoBrainInference(int inSize, int hiddenSize, int outSize, string filePath)
+    {
+        InSize = inSize;
+        HiddenSize = hiddenSize;
+        OutSize = outSize;
+
+        int expectedWeights = (inSize + 1) * hiddenSize
+                            + (hiddenSize + 1) * hiddenSize
+                            + (hiddenSize + 1) * outSize;
+
+        string[] lines = File.ReadAllLines(filePath);
+        // 1行目: generation, 2行目: best_score, 3行目: WEIGHTS
+        int fileWeightsCount = int.Parse(lines[2].Trim());
+        if (fileWeightsCount != expectedWeights)
+        {
+            throw new Exception($"重み数が一致しません: ファイル={fileWeightsCount}, 期待値={expectedWeights}");
+        }
+
+        // 4行目（インデックス3）から champion の重みを読み込む
+        weights = new double[expectedWeights];
+        for (int i = 0; i < expectedWeights; i++)
+        {
+            weights[i] = double.Parse(lines[3 + i].Trim());
+        }
+    }
+
+    public double[] Think(double[] input)
+    {
+        if (input.Length != InSize)
+            throw new ArgumentException($"入力サイズが一致しません: {input.Length} != {InSize}");
+
+        double[] h1 = new double[HiddenSize];
+        double[] h2 = new double[HiddenSize];
+        double[] output = new double[OutSize];
+
+        int wIdx = 0;
+
+        // 1. 入力層 -> 中間層1（バイアス先頭 + 重み）
+        for (int o = 0; o < HiddenSize; o++)
+        {
+            double sum = weights[wIdx++];
+            for (int i = 0; i < InSize; i++)
+                sum += input[i] * weights[wIdx++];
+            h1[o] = Math.Tanh(sum);
+        }
+
+        // 2. 中間層1 -> 中間層2
+        for (int o = 0; o < HiddenSize; o++)
+        {
+            double sum = weights[wIdx++];
+            for (int i = 0; i < HiddenSize; i++)
+                sum += h1[i] * weights[wIdx++];
+            h2[o] = Math.Tanh(sum);
+        }
+
+        // 3. 中間層2 -> 出力層
+        for (int o = 0; o < OutSize; o++)
+        {
+            double sum = weights[wIdx++];
+            for (int i = 0; i < HiddenSize; i++)
+                sum += h2[i] * weights[wIdx++];
+            output[o] = Math.Tanh(sum);
+        }
+
+        return output;
+    }
+}
+```
+
+### 2. C++（Siv3D等）用 コピペ推論クラス (`EvoBrainInference.hpp`)
+
+```cpp
+#pragma once
+#include <vector>
+#include <string>
+#include <fstream>
+#include <cmath>
+#include <stdexcept>
+
+class EvoBrainInference {
+public:
+    int in_size, hidden_size, out_size;
+    std::vector<double> weights;
+
+    EvoBrainInference(int in_s, int hidden_s, int out_s, const std::string& filepath)
+        : in_size(in_s), hidden_size(hidden_s), out_size(out_s) {
+        int expected = (in_size + 1) * hidden_size
+                     + (hidden_size + 1) * hidden_size
+                     + (hidden_size + 1) * out_size;
+
+        std::ifstream ifs(filepath);
+        if (!ifs) throw std::runtime_error("ファイルを開けません: " + filepath);
+
+        size_t generation = 0;
+        double best_score = 0.0;
+        int file_weights = 0;
+        ifs >> generation >> best_score >> file_weights;
+
+        if (file_weights != expected) {
+            throw std::runtime_error("重み数が一致しません");
+        }
+
+        weights.resize(expected);
+        for (int i = 0; i < expected; ++i) {
+            ifs >> weights[i];
+        }
+    }
+
+    std::vector<double> think(const std::vector<double>& input) const {
+        std::vector<double> h1(hidden_size, 0.0);
+        std::vector<double> h2(hidden_size, 0.0);
+        std::vector<double> output(out_size, 0.0);
+
+        int w_idx = 0;
+
+        for (int o = 0; o < hidden_size; ++o) {
+            double sum = weights[w_idx++];
+            for (int i = 0; i < in_size; ++i) sum += input[i] * weights[w_idx++];
+            h1[o] = std::tanh(sum);
+        }
+        for (int o = 0; o < hidden_size; ++o) {
+            double sum = weights[w_idx++];
+            for (int i = 0; i < hidden_size; ++i) sum += h1[i] * weights[w_idx++];
+            h2[o] = std::tanh(sum);
+        }
+        for (int o = 0; o < out_size; ++o) {
+            double sum = weights[w_idx++];
+            for (int i = 0; i < hidden_size; ++i) sum += h2[i] * weights[w_idx++];
+            output[o] = std::tanh(sum);
+        }
+        return output;
+    }
+};
+```
+
+### 3. その他の言語（Python / TypeScript / Godot等）へ移植したい場合（AI用プロンプト）
+
+他の言語で推論器を作りたい場合は、以下を生成AIに貼り付けてください。
+
+```text
+以下のファイルフォーマット仕様と推論アルゴリズムに厳密に従い、[希望する言語名（例: Python / GDScript / TypeScript）] で `evo-brain` の学習済みモデルを読み込んで推論（Forward Pass）を行うクラスを実装してください。
+
+# ファイルフォーマット仕様（1行1数値のテキスト形式）
+- 1行目: `generation` (整数)
+- 2行目: `best_score` (浮動小数点数)
+- 3行目: `WEIGHTS` (整数。期待値 = `(IN + 1) * HIDDEN + (HIDDEN + 1) * HIDDEN + (HIDDEN + 1) * OUT` と一致検証すること)
+- 4行目 〜 `3 + WEIGHTS` 行目: `champion` ネットワークのパラメータ配列（浮動小数点数）
+- それ以降の `WEIGHTS` 行: `challenger` ネットワークのパラメータ配列（推論時は無視してよい）
+
+# ネットワーク構造と演算順序（重要：バイアス先頭順）
+層構成は `IN -> HIDDEN -> HIDDEN -> OUT` の全結合ネットワーク。活性化関数は全層（出力層含む）で `tanh` を使用。
+パラメータ配列 `weights` のインデックス `w_idx = 0` から順に以下の順で読み出し計算を行うこと：
+1. 入力層(`IN`) -> 中間層1(`HIDDEN`):
+   各出力ニューロン `o` (`0..HIDDEN`) について、最初にバイアス `sum = weights[w_idx++]` を取り、続いて各入力 `i` (`0..IN`) について `sum += input[i] * weights[w_idx++]` を加算し、`h1[o] = tanh(sum)` とする。
+2. 中間層1(`HIDDEN`) -> 中間層2(`HIDDEN`):
+   同様に各 `o` (`0..HIDDEN`) についてバイアスを先頭に取り、`h1` との内積を計算して `h2[o] = tanh(sum)` とする。
+3. 中間層2(`HIDDEN`) -> 出力層(`OUT`):
+   同様に各 `o` (`0..OUT`) についてバイアスを先頭に取り、`h2` との内積を計算して `output[o] = tanh(sum)` とする。
+```
 
 ---
 
