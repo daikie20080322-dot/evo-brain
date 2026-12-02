@@ -16,6 +16,28 @@ pub trait CurriculumStage<
     fn evaluate(&self, brain: &mut NeuralBrain<IN, HIDDEN, OUT, WEIGHTS>) -> f64;
 }
 
+
+#[derive(Clone, Debug)]
+pub struct Activations<const IN: usize, const HIDDEN: usize, const OUT: usize> {
+    pub input: [f64; IN],
+    pub hidden1: [f64; HIDDEN],
+    pub hidden2: [f64; HIDDEN],
+    pub output: [f64; OUT],
+}
+
+impl<const IN: usize, const HIDDEN: usize, const OUT: usize> Default
+    for Activations<IN, HIDDEN, OUT>
+{
+    fn default() -> Self {
+        Self {
+            input: [0.0; IN],
+            hidden1: [0.0; HIDDEN],
+            hidden2: [0.0; HIDDEN],
+            output: [0.0; OUT],
+        }
+    }
+}
+
 /// 固定長配列を再利用する4層ニューラルネットワーク（入力 -> 中間1 -> 中間2 -> 出力）
 #[derive(Clone, Debug)]
 pub struct NeuralBrain<
@@ -25,8 +47,10 @@ pub struct NeuralBrain<
     const WEIGHTS: usize,
 > {
     pub weights: [f64; WEIGHTS],
-    pub last_activations: [Vec<f64>; 4],
+    pub last_activations: Activations<IN, HIDDEN, OUT>,
 }
+
+
 
 impl<const IN: usize, const HIDDEN: usize, const OUT: usize, const WEIGHTS: usize> Default
     for NeuralBrain<IN, HIDDEN, OUT, WEIGHTS>
@@ -57,14 +81,10 @@ impl<const IN: usize, const HIDDEN: usize, const OUT: usize, const WEIGHTS: usiz
         }
 
         Self {
-            weights,
-            last_activations: [
-                vec![0.0; IN],
-                vec![0.0; HIDDEN],
-                vec![0.0; HIDDEN],
-                vec![0.0; OUT],
-            ],
-        }
+    weights,
+    last_activations: Activations::default(),
+}
+
     }
 
     pub fn mutate(&self, rate: f64, strength: f64) -> Self {
@@ -88,9 +108,8 @@ impl<const IN: usize, const HIDDEN: usize, const OUT: usize, const WEIGHTS: usiz
         let mut output = [0.0; OUT];
 
         if record_activations {
-            self.last_activations[0].copy_from_slice(input);
-        }
-
+            self.last_activations.input = *input;
+}
         let mut w_idx = 0;
 
         // 1. 入力層 -> 中間層1
@@ -104,7 +123,7 @@ impl<const IN: usize, const HIDDEN: usize, const OUT: usize, const WEIGHTS: usiz
             let val = sum.tanh();
             h1[o] = val;
             if record_activations {
-                self.last_activations[1][o] = val;
+                self.last_activations.hidden1[o] = val;
             }
         }
 
@@ -119,7 +138,7 @@ impl<const IN: usize, const HIDDEN: usize, const OUT: usize, const WEIGHTS: usiz
             let val = sum.tanh();
             h2[o] = val;
             if record_activations {
-                self.last_activations[2][o] = val;
+                self.last_activations.hidden2[o] = val;
             }
         }
 
@@ -134,7 +153,7 @@ impl<const IN: usize, const HIDDEN: usize, const OUT: usize, const WEIGHTS: usiz
             let val = sum.tanh();
             output[o] = val;
             if record_activations {
-                self.last_activations[3][o] = val;
+                self.last_activations.output[o] = val;
             }
         }
 
