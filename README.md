@@ -88,6 +88,52 @@ fn main() {
   * 学習済みモデル（`ai_memory_v5.txt`）を読み込んで動く2D/3Dゲームやビジュアライザの制作
   * 独自のタスク（迷路探索、レースAI、物理演算バランス制御など）用の `CurriculumStage` 実装
   * 遺伝的アルゴリズムの選択・突然変異ロジックの改良実験
+  ## 🤖 生成AI（ChatGPT / Claude / Cursor等）を使った独自環境の自動生成
+
+Rustの記述に慣れていない場合でも、以下のプロンプトをそのまま生成AIに貼り付け、`[ここに作りたいゲームの仕様を記述]` の部分だけを書き換えることで、コンパイルエラーのない学習コードを即座に生成できます。
+
+### コピペ用プロンプト
+
+```text
+あなたはRustおよび強化学習・神経進化（Neuroevolution）のエキスパートです。
+提供された `evo-brain` クレートの仕様およびリファレンス実装（`examples/shooter.rs`）に厳密に従い、指定されたタスクを学習するための単一ファイルのRustコード（`examples/custom_game.rs` 想定）を生成してください。
+
+# 1. ライブラリ仕様と厳密な制約（遵守必須）
+- 使用クレート:
+  - `evo_brain::{CurriculumStage, EvolutionTrainer, NeuralBrain}`
+  - `rand::Rng`
+- ニューラルネットワークの型定義:
+  - `NeuralBrain<const IN: usize, const HIDDEN: usize, const OUT: usize, const WEIGHTS: usize>`
+  - **重要（WEIGHTSの厳密な計算式）**: ネットワークは「入力層(IN) -> 中間層1(HIDDEN) -> 中間層2(HIDDEN) -> 出力層(OUT)」の3層全結合（バイアス付き）です。`WEIGHTS` は必ず以下の数式と完全に一致するコンパイル時定数にしてください（1でもズレるとコンパイルエラーになります）。
+    `WEIGHTS = (IN * HIDDEN + HIDDEN) + (HIDDEN * HIDDEN + HIDDEN) + (HIDDEN * OUT + OUT)`
+- 推論メソッドのシグネチャ:
+  - `brain.think(&input, false)`
+  - 引数1: `&[f64; IN]` （すべての要素を概ね `-1.0 ~ 1.0` または `0.0 ~ 1.0` に正規化すること）
+  - 引数2: `bool` （評価時は `false` を指定）
+  - 戻り値: `[f64; OUT]` （各要素は `tanh` 活性化関数を通った `-1.0 ~ 1.0` の値）
+- トレイト実装:
+  - `impl CurriculumStage<IN, HIDDEN, OUT, WEIGHTS> for YourStageEnum`
+  - `fn name(&self) -> &str`
+  - `fn evaluate(&self, brain: &mut NeuralBrain<IN, HIDDEN, OUT, WEIGHTS>) -> f64`
+    - 注意: `evaluate` は `rayon` によりマルチスレッドで並列実行されます。外部の可変状態（`static mut` 等）を参照せず、メソッド内で完結するローカルなシミュレーション環境を構築してください。
+    - 乱数が必要な場合は `evaluate` 内で `let mut rng = rand::thread_rng();` を生成し、複数試行（例: 5エピソード）の平均スコアを返すことで評価の分散を抑えてください。
+- トレーナーの操作メソッド:
+  - `let mut trainer = EvolutionTrainer::<IN, HIDDEN, OUT, WEIGHTS>::new(population_size);`
+  - `trainer.step_generation(&stages);`
+  - `trainer.generation` (`usize`), `trainer.current_stage_idx` (`usize`), `trainer.best_score` (`f64`)
+  - `trainer.next_stage(stages.len());`
+  - `trainer.save_memory("custom_memory.txt").expect("save failed");`
+
+# 2. コード品質・実装ルール
+- 外部クレートは `evo_brain` と `rand` のみを使用し、標準ライブラリ（`std`）のみで物理演算やベクトル計算を実装すること（外部のゲームエンジンや数学クレートは使わないこと）。
+- メモリ安全性と高速性を確保するため、シミュレーションループ内での不要なヒープアロケーション（毎フレームの `Vec::new()` 等）を極力避けること。
+- 報酬設計（`evaluate` の戻り値）は、単なるスパース報酬（ゴール時のみ加点）ではなく、AIが学習の糸口を掴めるよう「目標への接近度」「生存時間」「ペナルティ（壁衝突・無駄な動き）」を組み合わせた連続的なシェーピング報酬（Reward Shaping）を設計すること。
+- 省略（`// ...` や `todo!()`）を一切含めず、`cargo run --example custom_game --release` でそのままコンパイル・実行可能な完全なコードを出力すること。
+
+# 3. 今回作成したい学習タスクの仕様
+[ここに作りたいゲームの仕様を記述してください]
+（例：2Dのカーレースゲーム。コースの壁にぶつからないように周回し、前方5方向の距離センサーと現在速度を入力として、ハンドル操作とアクセル・ブレーキを出力する。ステージ1は直線コース、ステージ2はカーブを含むコースの2段階カリキュラムにしたい。）
+```
 
 ※ポートフォリオとして提出・公開する際は、本リポジトリのURLを引用元（ベースライブラリ）として明記していただけると嬉しいです。
 
