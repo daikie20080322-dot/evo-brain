@@ -22,7 +22,7 @@ Rust製の超軽量・並列対応な**神経進化（遺伝的アルゴリズ�
 
 ### 1. リポジトリのクローン
 ```bash
-git clone https://github.com
+git clone https://github.com /daikie20080322-dot/evo-brain.git
 cd evo-brain
 ```
 
