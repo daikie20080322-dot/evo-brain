@@ -6,7 +6,7 @@
 
 > **📋 AIへの丸投げテンプレ（コピペ用）**
 > ```text
-> https://github.com
+> https://github.com/daikie20080322-dot/evo-brain
 > このリポジトリの仕様を使って、「〇〇（例：2Dのカーレースゲーム）」のAIを学習させるRustコードと、Unityなどで動かす手順をゼロから教えてください。
 > ```
 
